@@ -14,37 +14,48 @@ terraform {
 }
 
 provider "azurerm" {
-  subscription_id = "0000000-0000-00000-000000"
-  features {
-    resource_group {
-      prevent_deletion_if_contains_resources = false
-    }
-  }
+  features {}
 }
 
-# This is required for resource modules
-data "azurerm_resource_group" "rg" {
-  name = var.resource_group_name
+data "azapi_client_config" "current" {}
+
+data "azapi_resource" "resource_group" {
+  count = var.resource_group_name != null ? 1 : 0
+
+  name                   = var.resource_group_name
+  parent_id              = data.azapi_client_config.current.subscription_resource_id
+  type                   = "Microsoft.Resources/resourceGroups@2024-03-01"
+  response_export_values = []
 }
 
-data "azapi_resource" "customlocation" {
-  name      = var.custom_location_name
-  parent_id = data.azurerm_resource_group.rg.id
-  type      = "Microsoft.ExtendedLocation/customLocations@2021-08-15"
+data "azapi_resource" "custom_location" {
+  count = var.custom_location_id == null && var.custom_location_name != null ? 1 : 0
+
+  name                   = var.custom_location_name
+  parent_id              = local.resource_group_id
+  type                   = "Microsoft.ExtendedLocation/customLocations@2021-08-15"
+  response_export_values = []
 }
 
-# This is the module call
-# Do not specify location here due to the randomization above.
-# Leaving location as `null` will cause the module to use the resource group location
-# with a data source.
+locals {
+  custom_location_parent_id = try(regex("^(/subscriptions/[0-9a-fA-F-]+/resourceGroups/[^/]+)/providers/Microsoft\\.ExtendedLocation/customLocations/[^/]+$", var.custom_location_id)[0], null)
+  custom_location_id        = coalesce(var.custom_location_id, try(data.azapi_resource.custom_location[0].id, null))
+  location                  = coalesce(var.location, try(data.azapi_resource.resource_group[0].location, null))
+  resource_group_id = coalesce(
+    var.resource_group_id,
+    local.custom_location_parent_id,
+    try(data.azapi_resource.resource_group[0].id, null),
+  )
+}
+
 module "test" {
   source = "../../"
 
-  custom_location_id = data.azapi_resource.customlocation.id
-  location           = data.azurerm_resource_group.rg.location
+  custom_location_id = local.custom_location_id
+  location           = local.location
   name               = var.logical_network_name
-  resource_group_id  = data.azurerm_resource_group.rg.id
-  vm_switch_name     = "ConvergedSwitch(managementcomputestorage)"
+  resource_group_id  = local.resource_group_id
+  vm_switch_name     = var.vm_switch_name
   enable_telemetry   = var.enable_telemetry # see variables.tf
   logical_network_tags = {
     environment = "development"
