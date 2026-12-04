@@ -29,17 +29,19 @@ data "azapi_client_config" "current" {}
 data "azapi_resource" "resource_group" {
   count = var.resource_group_name != null ? 1 : 0
 
-  name      = var.resource_group_name
-  parent_id = data.azapi_client_config.current.subscription_resource_id
-  type      = "Microsoft.Resources/resourceGroups@2024-03-01"
+  name                   = var.resource_group_name
+  parent_id              = data.azapi_client_config.current.subscription_resource_id
+  type                   = "Microsoft.Resources/resourceGroups@2024-03-01"
+  response_export_values = []
 }
 
 data "azapi_resource" "custom_location" {
   count = var.custom_location_id == null && var.custom_location_name != null ? 1 : 0
 
-  name      = var.custom_location_name
-  parent_id = local.resource_group_id
-  type      = "Microsoft.ExtendedLocation/customLocations@2021-08-15"
+  name                   = var.custom_location_name
+  parent_id              = local.resource_group_id
+  type                   = "Microsoft.ExtendedLocation/customLocations@2021-08-15"
+  response_export_values = []
 }
 
 locals {
