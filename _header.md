@@ -6,10 +6,13 @@ Module to provision azure stack hci logical networks.
 
 The examples require an existing Azure resource group and a registered Azure
 Stack HCI cluster with an Arc custom location and the configured virtual switch.
-Set `ARM_SUBSCRIPTION_ID` to that resource group's subscription and supply
-`resource_group_name`, `custom_location_name`, and `logical_network_name` through
-Terraform variables. These are real environment inputs, not sample defaults;
-the examples do not provision the HCI cluster or custom location.
+CI receives the custom location resource ID, region, and virtual switch name
+from the shared Azure Local fixture projection. The examples derive the existing
+resource group from the custom location and read the fixture dependencies only;
+they never create or destroy the fixture.
 
-Policy plans also read these existing resources and require the same inputs and
-authorized Azure access. They cannot run against an empty subscription.
+For local use, set `ARM_SUBSCRIPTION_ID` and supply `resource_group_name` and
+`custom_location_name`. The ID-based `custom_location_id`, `resource_group_id`,
+`location`, and `vm_switch_name` inputs can be supplied directly instead. The
+logical network created by each example is the only environment-specific
+resource managed and cleaned up by the example.

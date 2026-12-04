@@ -21,36 +21,46 @@ terraform {
 }
 
 provider "azurerm" {
-  features {
-    resource_group {
-      prevent_deletion_if_contains_resources = false
-    }
-  }
+  features {}
 }
 
-# This is required for resource modules
-data "azurerm_resource_group" "rg" {
-  name = var.resource_group_name
+data "azapi_client_config" "current" {}
+
+data "azapi_resource" "resource_group" {
+  count = var.resource_group_name != null ? 1 : 0
+
+  name      = var.resource_group_name
+  parent_id = data.azapi_client_config.current.subscription_resource_id
+  type      = "Microsoft.Resources/resourceGroups@2024-03-01"
 }
 
-data "azapi_resource" "customlocation" {
+data "azapi_resource" "custom_location" {
+  count = var.custom_location_id == null && var.custom_location_name != null ? 1 : 0
+
   name      = var.custom_location_name
-  parent_id = data.azurerm_resource_group.rg.id
+  parent_id = local.resource_group_id
   type      = "Microsoft.ExtendedLocation/customLocations@2021-08-15"
 }
 
-# This is the module call
-# Do not specify location here due to the randomization above.
-# Leaving location as `null` will cause the module to use the resource group location
-# with a data source.
+locals {
+  custom_location_parent_id = try(regex("^(/subscriptions/[0-9a-fA-F-]+/resourceGroups/[^/]+)/providers/Microsoft\\.ExtendedLocation/customLocations/[^/]+$", var.custom_location_id)[0], null)
+  custom_location_id        = coalesce(var.custom_location_id, try(data.azapi_resource.custom_location[0].id, null))
+  location                  = coalesce(var.location, try(data.azapi_resource.resource_group[0].location, null))
+  resource_group_id = coalesce(
+    var.resource_group_id,
+    local.custom_location_parent_id,
+    try(data.azapi_resource.resource_group[0].id, null),
+  )
+}
+
 module "call1" {
   source = "../../"
 
-  custom_location_id   = data.azapi_resource.customlocation.id
-  location             = data.azurerm_resource_group.rg.location
+  custom_location_id   = local.custom_location_id
+  location             = local.location
   name                 = "lnetstatic"
-  resource_group_id    = data.azurerm_resource_group.rg.id
-  vm_switch_name       = "ConvergedSwitch(managementcomputestorage)"
+  resource_group_id    = local.resource_group_id
+  vm_switch_name       = var.vm_switch_name
   address_prefix       = "192.168.200.0/24"
   default_gateway      = "192.168.200.1"
   dns_servers          = ["192.168.200.222"]
@@ -66,11 +76,11 @@ module "call1" {
 module "call2" {
   source = "../../"
 
-  custom_location_id = data.azapi_resource.customlocation.id
-  location           = data.azurerm_resource_group.rg.location
+  custom_location_id = local.custom_location_id
+  location           = local.location
   name               = "lnetdynamic"
-  resource_group_id  = data.azurerm_resource_group.rg.id
-  vm_switch_name     = "ConvergedSwitch(managementcomputestorage)"
+  resource_group_id  = local.resource_group_id
+  vm_switch_name     = var.vm_switch_name
   enable_telemetry   = var.enable_telemetry # see variables.tf
 }
 ```
@@ -90,29 +100,34 @@ The following requirements are needed by this module:
 
 The following resources are used by this module:
 
-- [azapi_resource.customlocation](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/resource) (data source)
-- [azurerm_resource_group.rg](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/resource_group) (data source)
+- [azapi_client_config.current](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/client_config) (data source)
+- [azapi_resource.custom_location](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/resource) (data source)
+- [azapi_resource.resource_group](https://registry.terraform.io/providers/azure/azapi/latest/docs/data-sources/resource) (data source)
 
 <!-- markdownlint-disable MD013 -->
 ## Required Inputs
 
-The following input variables are required:
-
-### <a name="input_custom_location_name"></a> [custom\_location\_name](#input\_custom\_location\_name)
-
-Description: The name of the custom location.
-
-Type: `string`
-
-### <a name="input_resource_group_name"></a> [resource\_group\_name](#input\_resource\_group\_name)
-
-Description: The resource group where the resources will be deployed.
-
-Type: `string`
+No required inputs.
 
 ## Optional Inputs
 
 The following input variables are optional (have default values):
+
+### <a name="input_custom_location_id"></a> [custom\_location\_id](#input\_custom\_location\_id)
+
+Description: The full ARM resource ID of the existing custom location.
+
+Type: `string`
+
+Default: `null`
+
+### <a name="input_custom_location_name"></a> [custom\_location\_name](#input\_custom\_location\_name)
+
+Description: The custom location name. Used for local runs when `custom_location_id` is not supplied.
+
+Type: `string`
+
+Default: `null`
 
 ### <a name="input_enable_telemetry"></a> [enable\_telemetry](#input\_enable\_telemetry)
 
@@ -123,6 +138,38 @@ If it is set to false, then no telemetry will be collected.
 Type: `bool`
 
 Default: `true`
+
+### <a name="input_location"></a> [location](#input\_location)
+
+Description: The Azure region for the logical network. If omitted, the resource group location is used for name-based local runs.
+
+Type: `string`
+
+Default: `null`
+
+### <a name="input_resource_group_id"></a> [resource\_group\_id](#input\_resource\_group\_id)
+
+Description: The full ARM resource ID of the existing resource group. Derived from `custom_location_id` when omitted.
+
+Type: `string`
+
+Default: `null`
+
+### <a name="input_resource_group_name"></a> [resource\_group\_name](#input\_resource\_group\_name)
+
+Description: The existing resource group name. Used for local runs when resource IDs are not supplied.
+
+Type: `string`
+
+Default: `null`
+
+### <a name="input_vm_switch_name"></a> [vm\_switch\_name](#input\_vm\_switch\_name)
+
+Description: The virtual switch name exposed by the existing Azure Local cluster.
+
+Type: `string`
+
+Default: `"ConvergedSwitch(managementcomputestorage)"`
 
 ## Outputs
 
